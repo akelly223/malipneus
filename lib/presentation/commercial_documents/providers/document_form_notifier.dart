@@ -64,6 +64,15 @@ class DocumentFormState {
   /// uniquement pertinent pour une vente comptoir directe.
   final int? vendeurEmployeeId;
 
+  /// Montant déjà encaissé sur la vente en cours de modification. Non null
+  /// uniquement quand on modifie une vente validée non comptabilisée
+  /// (voir [estModificationVente]).
+  final double? montantDejaPaye;
+
+  /// Montant à rendre au client, renseigné après l'enregistrement d'une
+  /// modification de vente qui a fait baisser le total sous le montant payé.
+  final double montantARendre;
+
   const DocumentFormState({
     required this.type,
     this.editDocumentId,
@@ -84,7 +93,14 @@ class DocumentFormState {
     this.montantPayeSaisi,
     this.modePaiementInitial = 'especes',
     this.vendeurEmployeeId,
+    this.montantDejaPaye,
+    this.montantARendre = 0,
   });
+
+  /// Vrai quand on modifie une vente déjà validée (et payée en tout ou
+  /// partie) mais pas encore comptabilisée.
+  bool get estModificationVente =>
+      editDocumentId != null && montantDejaPaye != null;
 
   /// Vrai pour une vente comptoir créée directement (pas via la chaîne
   /// documentaire Proforma/BC/PL/BL/Avoir, pas en édition) : c'est le seul
@@ -96,8 +112,7 @@ class DocumentFormState {
 
   // ── Totaux calculés ──────────────────────────────────────────────────────
 
-  double get _sousTotalHt =>
-      lignes.fold(0.0, (s, l) => s + l.totaux.totalHt);
+  double get _sousTotalHt => lignes.fold(0.0, (s, l) => s + l.totaux.totalHt);
 
   double get facteurRemise => 1 - remiseGlobalePct / 100;
 
@@ -136,6 +151,8 @@ class DocumentFormState {
     String? modePaiementInitial,
     int? vendeurEmployeeId,
     bool clearVendeur = false,
+    double? montantDejaPaye,
+    double? montantARendre,
   }) =>
       DocumentFormState(
         type: type,
@@ -150,17 +167,16 @@ class DocumentFormState {
         lignes: lignes ?? this.lignes,
         notes: notes ?? this.notes,
         referenceExterne: referenceExterne ?? this.referenceExterne,
-        conditionsReglement:
-            conditionsReglement ?? this.conditionsReglement,
+        conditionsReglement: conditionsReglement ?? this.conditionsReglement,
         isLoading: isLoading ?? this.isLoading,
         error: clearError ? null : (error ?? this.error),
         documentCreeeId: documentCreeeId ?? this.documentCreeeId,
         montantPayeSaisi: montantPayeSaisi ?? this.montantPayeSaisi,
-        modePaiementInitial:
-            modePaiementInitial ?? this.modePaiementInitial,
-        vendeurEmployeeId: clearVendeur
-            ? null
-            : (vendeurEmployeeId ?? this.vendeurEmployeeId),
+        modePaiementInitial: modePaiementInitial ?? this.modePaiementInitial,
+        vendeurEmployeeId:
+            clearVendeur ? null : (vendeurEmployeeId ?? this.vendeurEmployeeId),
+        montantDejaPaye: montantDejaPaye ?? this.montantDejaPaye,
+        montantARendre: montantARendre ?? this.montantARendre,
       );
 }
 
@@ -185,11 +201,9 @@ class DocumentFormNotifier extends StateNotifier<DocumentFormState> {
     }
   }
 
-  void setStore(int storeId) =>
-      state = state.copyWith(storeId: storeId);
+  void setStore(int storeId) => state = state.copyWith(storeId: storeId);
 
-  void setDate(DateTime date) =>
-      state = state.copyWith(dateDocument: date);
+  void setDate(DateTime date) => state = state.copyWith(dateDocument: date);
 
   void setRemiseGlobale(double pct) =>
       state = state.copyWith(remiseGlobalePct: pct);
@@ -198,8 +212,7 @@ class DocumentFormNotifier extends StateNotifier<DocumentFormState> {
       state = state.copyWith(appliquerTva: value);
 
   /// Met à jour le taux de TVA global (validation effectuée à l'enregistrement).
-  void setTvaGlobale(double pct) =>
-      state = state.copyWith(tvaGlobalePct: pct);
+  void setTvaGlobale(double pct) => state = state.copyWith(tvaGlobalePct: pct);
 
   void setNotes(String? notes) => state = state.copyWith(notes: notes);
 
@@ -214,6 +227,11 @@ class DocumentFormNotifier extends StateNotifier<DocumentFormState> {
 
   void setModePaiement(String mode) =>
       state = state.copyWith(modePaiementInitial: mode);
+
+  /// Active le mode « modification d'une vente validée » avec le montant
+  /// déjà encaissé.
+  void setMontantDejaPaye(double montant) =>
+      state = state.copyWith(montantDejaPaye: montant);
 
   void setVendeur(int? employeeId) {
     if (employeeId == null) {
@@ -240,9 +258,7 @@ class DocumentFormNotifier extends StateNotifier<DocumentFormState> {
     );
     final item = DocumentLigneFormItem(input: ligneHt, totaux: totaux);
     state = state.copyWith(
-      lignes: atStart
-          ? [item, ...state.lignes]
-          : [...state.lignes, item],
+      lignes: atStart ? [item, ...state.lignes] : [...state.lignes, item],
       clearError: true,
     );
   }
@@ -334,6 +350,18 @@ class DocumentFormNotifier extends StateNotifier<DocumentFormState> {
       } else if (state.editDocumentId == null) {
         final id = await repo.creer(input);
         state = state.copyWith(isLoading: false, documentCreeeId: id);
+      } else if (state.estModificationVente) {
+        final aRendre = await repo.modifierVente(
+          state.editDocumentId!,
+          input,
+          userId: session?.id ?? 0,
+          userNom: session?.nom ?? '',
+        );
+        state = state.copyWith(
+          isLoading: false,
+          montantARendre: aRendre,
+          documentCreeeId: state.editDocumentId,
+        );
       } else {
         await repo.mettreAJourLignes(
           state.editDocumentId!,

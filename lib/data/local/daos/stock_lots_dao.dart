@@ -30,8 +30,7 @@ class StockLotsDao extends DatabaseAccessor<AppDatabase>
   /// le coût de revient réel (achat + dépenses imputées) calculé par
   /// LoadingCostAllocationService dans [StockLots.coutUnitaire].
   Future<List<StockLot>> getLotsByPurchaseItem(int purchaseItemId) =>
-      (select(stockLots)
-            ..where((l) => l.purchaseItemId.equals(purchaseItemId)))
+      (select(stockLots)..where((l) => l.purchaseItemId.equals(purchaseItemId)))
           .get();
 
   /// Tous les lots d'un article avec un reliquat disponible (tous
@@ -74,6 +73,13 @@ class StockLotsDao extends DatabaseAccessor<AppDatabase>
           int movementId) =>
       (select(stockLotConsumptions)
             ..where((c) => c.movementId.equals(movementId)))
+          .get();
+
+  /// Consommations FIFO rattachées à des lignes de vente données.
+  Future<List<StockLotConsumption>> getConsumptionsForDocumentLines(
+          List<int> documentLineIds) =>
+      (select(stockLotConsumptions)
+            ..where((c) => c.documentLineId.isIn(documentLineIds)))
           .get();
 
   Future<int> deleteConsumption(int id) =>

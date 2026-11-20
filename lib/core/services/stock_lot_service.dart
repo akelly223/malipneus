@@ -120,7 +120,25 @@ class StockLotService {
         await _db.stockLotsDao.getConsumptionsForMovement(movementId);
     for (final c in consumptions) {
       if (c.stockLotId != null) {
-        await _db.stockLotsDao.ajusterQuantiteRestante(c.stockLotId!, c.quantite);
+        await _db.stockLotsDao
+            .ajusterQuantiteRestante(c.stockLotId!, c.quantite);
+      }
+      await _db.stockLotsDao.deleteConsumption(c.id);
+    }
+  }
+
+  /// Annule les consommations FIFO rattachées à des lignes de vente
+  /// (modification d'une vente non comptabilisée) : restaure le reliquat
+  /// des lots et supprime les consommations, ce qui libère aussi la clé
+  /// étrangère vers `document_lines` avant le remplacement des lignes.
+  Future<void> restaurerLignesDocument(List<int> documentLineIds) async {
+    if (documentLineIds.isEmpty) return;
+    final consumptions =
+        await _db.stockLotsDao.getConsumptionsForDocumentLines(documentLineIds);
+    for (final c in consumptions) {
+      if (c.stockLotId != null) {
+        await _db.stockLotsDao
+            .ajusterQuantiteRestante(c.stockLotId!, c.quantite);
       }
       await _db.stockLotsDao.deleteConsumption(c.id);
     }
